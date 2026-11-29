@@ -1,4 +1,4 @@
-@import url('https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,300;0,9..40,400;0,9..40,500;0,9..40,600;0,9..40,700;1,9..40,400&family=Outfit:wght@600;700;800;900&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,300;0,9..40,400;0,9..40,500;0,9..40,600;0,9..40,700;1,9..40,400&family=Outfit:wght@600;700;800;900&family=Fraunces:opsz,wght@9..144,500;9..144,600;9..144,700&family=Kalam:wght@400;700&display=swap');
 @import "tailwindcss";
 
 /* Selector-based dark mode: toggle .dark class on <html> */
@@ -15,11 +15,15 @@
     --chart-tick: #9ca3af;
     --chart-label: #374151;
     /* Surface tokens */
-    --page-bg: #f9fafb;
+    --page-bg: #f6f5f1;
+    --canvas-dot: rgba(60, 50, 30, 0.11);
     --surface: #ffffff;
     --border: #e5e7eb;
     --text-primary: #111827;
     --text-muted: #6b7280;
+    /* Fonts: display for titles and the dial's center, content for what users write */
+    --font-display: 'Fraunces', Georgia, serif;
+    --font-content: inherit;
     font-synthesis: none;
     text-rendering: optimizeLegibility;
     -webkit-font-smoothing: antialiased;
@@ -34,7 +38,8 @@
     --chart-tick: #4b5563;
     --chart-label: #e2e8f0;
     /* Surface tokens */
-    --page-bg: #030712;
+    --page-bg: #0b0d12;
+    --canvas-dot: rgba(255, 255, 255, 0.07);
     --surface: #111827;
     --border: #374151;
     --text-primary: #f3f4f6;
@@ -42,12 +47,19 @@
     color-scheme: dark;
   }
 
+  /* Sketch style: hand-written titles and notes; controls keep the regular font */
+  [data-sketch] {
+    --font-display: 'Kalam', 'Comic Sans MS', cursive;
+    --font-content: 'Kalam', 'Comic Sans MS', cursive;
+  }
+
   html {
     transition: background-color 0.25s ease, color 0.25s ease;
   }
 
   body {
-    @apply m-0 p-0 min-w-[320px] min-h-screen bg-gray-50 dark:bg-gray-950 text-gray-800 dark:text-gray-200;
+    @apply m-0 p-0 min-w-[320px] min-h-screen text-gray-800 dark:text-gray-200;
+    background: var(--page-bg);
     font-family: 'DM Sans', system-ui, Avenir, Helvetica, Arial, sans-serif;
   }
 
@@ -66,6 +78,11 @@
 
   button:hover {
     @apply bg-gray-50 dark:bg-gray-700;
+  }
+
+  /* A small press so buttons feel physical */
+  button:active:not(:disabled) {
+    scale: 0.97;
   }
 
   /* Ring only for keyboard focus; mouse clicks shouldn't leave an outline behind */
@@ -100,5 +117,81 @@
 
   .summary-block {
     @apply mt-8 text-left;
+  }
+}
+
+/* Dotted paper behind the chart and the board */
+.canvas-dots {
+  background-color: var(--page-bg);
+  background-image: radial-gradient(circle, var(--canvas-dot) 1.1px, transparent 1.4px);
+  background-size: 22px 22px;
+}
+
+/* ─── Motion ─── */
+
+/* Blocks sweep in around the dial when they first appear */
+@keyframes block-enter {
+  from { opacity: 0; transform: rotate(-6deg) scale(0.94); }
+  to { opacity: 1; transform: none; }
+}
+.block-enter {
+  animation: block-enter 420ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+
+/* Popups rise and settle. Uses translate/scale (not transform) so it adds to a popup's own
+   centering transform instead of replacing it */
+@keyframes dialog-in {
+  from { opacity: 0; translate: 0 12px; scale: 0.98; }
+  to { opacity: 1; translate: 0 0; scale: 1; }
+}
+@keyframes overlay-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+/* On the base classes: react-modal adds its --after-open classes a frame after mounting,
+   which would show the popup for one frame before the animation starts */
+.ReactModal__Content {
+  animation: dialog-in 260ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+.ReactModal__Overlay {
+  animation: overlay-in 200ms ease-out backwards;
+}
+
+/* Floating banners and toasts slide up into place */
+@keyframes rise-in {
+  from { opacity: 0; translate: 0 10px; }
+  to { opacity: 1; translate: 0 0; }
+}
+.rise-in {
+  animation: rise-in 360ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+
+/* What's new slideshow: art pops in, text fades across slides */
+@keyframes tour-pop {
+  from { opacity: 0; translate: 0 10px; scale: 0.94; }
+  to { opacity: 1; translate: 0 0; scale: 1; }
+}
+.tour-pop {
+  animation: tour-pop 420ms cubic-bezier(0.34, 1.4, 0.64, 1) backwards;
+}
+@keyframes tour-fade {
+  from { opacity: 0; translate: 6px 0; }
+  to { opacity: 1; translate: 0 0; }
+}
+.tour-fade {
+  animation: tour-fade 260ms ease-out;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tour-pop,
+  .tour-fade,
+  .block-enter,
+  .rise-in,
+  .ReactModal__Content,
+  .ReactModal__Overlay {
+    animation: none;
+  }
+  button:active:not(:disabled) {
+    scale: none;
   }
 }

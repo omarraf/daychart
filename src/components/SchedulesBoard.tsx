@@ -36,6 +36,7 @@ import {
   tidyLayout,
 } from '../utils/boardLayout';
 import type { BoardNote, Layout, NoteColor, NoteSize, Position, Rect, View } from '../utils/boardLayout';
+import { useAppearance, displayColor } from '../theme/appearance';
 
 const ANIMATION_MS = 450;
 const EASE = 'cubic-bezier(.22,.8,.24,1)';
@@ -154,6 +155,7 @@ export default function SchedulesBoard({
   onDeleted,
   onClose,
 }: SchedulesBoardProps) {
+  const { palette } = useAppearance();
   const viewportRef = useRef<HTMLDivElement>(null);
   const [initialBoard] = useState(() => loadBoard(user.uid));
   const [layout, setLayout] = useState<Layout>(() => placeMissing(schedules, initialBoard.cards));
@@ -922,7 +924,7 @@ export default function SchedulesBoard({
         style={{
           touchAction: 'none',
           cursor: 'grab',
-          backgroundImage: 'radial-gradient(circle, var(--border) 1.2px, transparent 1.4px)',
+          backgroundImage: 'radial-gradient(circle, var(--canvas-dot) 1.2px, transparent 1.4px)',
           backgroundSize: `${dotSpacing}px ${dotSpacing}px`,
           backgroundPosition: `${view.panX}px ${view.panY}px`,
           transition: animate ? `background-position ${ANIMATION_MS}ms ${EASE}, background-size ${ANIMATION_MS}ms ${EASE}` : 'none',
@@ -1019,9 +1021,10 @@ export default function SchedulesBoard({
                         requestAnimationFrame(() => input.blur());
                       }
                     }}
-                    className="flex-1 min-w-0 m-0 border-solid border-transparent hover:border-gray-300 dark:hover:border-gray-600 focus:border-blue-500 bg-transparent font-bold outline-none"
+                    className="flex-1 min-w-0 m-0 border-solid border-transparent hover:border-gray-300 dark:hover:border-gray-600 focus:border-blue-500 bg-transparent font-semibold outline-none"
                     style={{
                       color: 'var(--text-primary)',
+                      fontFamily: 'var(--font-display)',
                       marginBottom: 0,
                       height: 36 * k,
                       padding: `0 ${8 * k}px`,
@@ -1086,7 +1089,7 @@ export default function SchedulesBoard({
           className="fixed z-50 pointer-events-none flex items-center gap-2 rounded-full px-3 py-1.5 text-xs font-semibold shadow-lg"
           style={{ left: carry.x + 12, top: carry.y + 12, background: 'var(--surface)', border: '1px solid var(--border)', color: 'var(--text-primary)' }}
         >
-          <span className="rounded-full" style={{ width: 8, height: 8, background: carry.block.color }} />
+          <span className="rounded-full" style={{ width: 8, height: 8, background: displayColor(carry.block.color, palette) }} />
           {carry.block.label}
           <span className="font-normal" style={{ color: 'var(--text-muted)' }}>
             {formatTo12Hour(carry.block.startTime)} – {formatTo12Hour(carry.block.endTime)}

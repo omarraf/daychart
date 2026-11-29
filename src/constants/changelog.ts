@@ -30,3 +30,8 @@ export const CHANGELOG: ChangelogWeek[] = [
 
 // Changes whenever a new week is added, which is what re-shows the unread dot
 export const LATEST_CHANGELOG_ID = CHANGELOG[0]?.weekOf ?? '';
+
+// The What's new slideshow (WhatsNewTour). Bump the id along with new slides; anyone who
+// hasn't seen this id gets the slideshow once.
+export const TOUR_ID = '2026-11-board';
+export const TOUR_STORAGE_KEY = 'whatsNewTourSeen';

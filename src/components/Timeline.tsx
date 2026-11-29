@@ -10,6 +10,7 @@ import {
   formatHourTo12Hour,
   formatTo12Hour,
 } from '../utils/timeUtils';
+import { useAppearance, displayColor } from '../theme/appearance';
 
 interface TimelineProps {
   timeBlocks: TimeBlock[];
@@ -28,6 +29,7 @@ export default function Timeline({
   preview = false,
   previewFocusTime,
 }: TimelineProps) {
+  const { palette } = useAppearance();
   const scrollRef = useRef<HTMLDivElement>(null);
   const timelineRef = useRef<HTMLDivElement>(null);
   const [isDragging, setIsDragging] = useState(false);
@@ -249,7 +251,7 @@ export default function Timeline({
             style={{
               top: `${top}%`,
               height: `${height}%`,
-              backgroundColor: block.color,
+              backgroundColor: displayColor(block.color, palette),
               minHeight: '20px',
             }}
             onClick={readOnly ? undefined : () => onBlockClick(block)}

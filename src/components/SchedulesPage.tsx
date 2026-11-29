@@ -10,6 +10,7 @@ import {
   updateSchedule,
 } from '../services/scheduleService';
 import { calculateDuration, timeStringToMinutes } from '../utils/timeUtils';
+import { useAppearance, displayColor } from '../theme/appearance';
 
 interface SchedulesPageProps {
   user: User;
@@ -22,6 +23,7 @@ export default function SchedulesPage({
   currentScheduleId,
   onScheduleSelect,
 }: SchedulesPageProps) {
+  const { palette } = useAppearance();
   const [schedules, setSchedules] = useState<Schedule[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [isCreating, setIsCreating] = useState(false);
@@ -387,7 +389,7 @@ export default function SchedulesPage({
                           style={{
                             left: `${(start / 1440) * 100}%`,
                             width: `${(Math.min(duration, 1440 - start) / 1440) * 100}%`,
-                            background: block.color,
+                            background: displayColor(block.color, palette),
                           }}
                         />
                       );

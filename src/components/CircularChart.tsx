@@ -44,6 +44,40 @@ function truncateToWidth(text: string, maxWidth: number, measure: (s: string) =>
   return null;
 }
 
+/**
+ * Fit a name into the chart's empty center: shrink a little, then wrap to two lines,
+ * then end the second line with an ellipsis. Keeps long names inside the inner ring.
+ */
+function fitCenterText(
+  text: string,
+  baseSize: number,
+  maxWidth: number,
+  fontWeight: number,
+  fontFamily: string,
+): { fontSize: number; lines: string[] } {
+  const sizes = [baseSize, Math.round(baseSize * 0.9), Math.round(baseSize * 0.8)];
+  for (const fontSize of sizes) {
+    if (measureTextWidth(text, fontSize, fontWeight, fontFamily) <= maxWidth) return { fontSize, lines: [text] };
+  }
+  const fontSize = sizes[sizes.length - 1];
+  const measure = (s: string) => measureTextWidth(s, fontSize, fontWeight, fontFamily);
+  const words = text.split(/\s+/);
+  let first = '';
+  let index = 0;
+  while (index < words.length) {
+    const candidate = first ? `${first} ${words[index]}` : words[index];
+    if (measure(candidate) > maxWidth) break;
+    first = candidate;
+    index++;
+  }
+  if (!first) {
+    // One very long word: no wrap point, so just shorten it
+    return { fontSize, lines: [truncateToWidth(text, maxWidth, measure)?.text ?? '…'] };
+  }
+  const rest = words.slice(index).join(' ');
+  return { fontSize, lines: [first, truncateToWidth(rest, maxWidth, measure)?.text ?? '…'] };
+}
+
 // Split at the word break that best balances two lines, if both lines fit
 function wrapToTwoLines(text: string, maxWidth: number, measure: (s: string) => number): string[] | null {
   const words = text.split(' ');
@@ -136,6 +170,10 @@ interface CircularChartProps {
   sidebarWidth?: number;
   readOnly?: boolean;
   previewSize?: number;
+  /** Use the full desktop layout (all hour labels, larger text) even at a preview size */
+  detailed?: boolean;
+  /** Show the "Drag blocks to move" hint under the chart */
+  showHint?: boolean;
   previewCursorTime?: string;
   // Live mode: current-time hand and a "now / next" readout in the center
   showNow?: boolean;
@@ -151,6 +189,8 @@ export default function CircularChart({
   sidebarWidth = 280,
   readOnly = false,
   previewSize,
+  detailed = false,
+  showHint = true,
   previewCursorTime,
   showNow = false,
 }: CircularChartProps) {
@@ -220,7 +260,7 @@ export default function CircularChart({
   }, []);
 
   const defaultSize = 720;
-  const isMobile = previewSize !== undefined || viewport.width < 1024;
+  const isMobile = !detailed && (previewSize !== undefined || viewport.width < 1024);
 
   const baseLabelMargin = isMobile ? 24 : 35;
   const estimatedLabelMargin = baseLabelMargin;
@@ -772,6 +812,7 @@ export default function CircularChart({
       return (
         <g
           key={`callout-${block.id}`}
+          data-block-id={block.id}
           opacity={centerBusy && !isFocused ? 0.25 : 1}
           className="transition-opacity"
           style={{ cursor: readOnly ? 'default' : 'pointer' }}
@@ -901,7 +942,8 @@ export default function CircularChart({
 
       return (
         // Hover lives on the group so moving from the block onto its handles keeps them visible
-        <g key={block.id} onMouseEnter={() => setHoveredBlock(block)} onMouseLeave={() => setHoveredBlock(null)}>
+        // data-block-id lets a parent (the schedule board) tell which block a pointer landed on
+        <g key={block.id} data-block-id={block.id} onMouseEnter={() => setHoveredBlock(block)} onMouseLeave={() => setHoveredBlock(null)}>
           <path
             d={path}
             fill={block.color}
@@ -951,7 +993,7 @@ export default function CircularChart({
                 style={{ cursor: 'ew-resize' }}>
                 <title>{`Drag to change ${block.label} ${edge} time`}</title>
                 <circle cx={center + handleRadius * Math.cos(edgeAngle)} cy={center + handleRadius * Math.sin(edgeAngle)}
-                  r={isMobile ? 13 : 10} fill="transparent" />
+                  r={isMobile || !canHover ? 13 : 10} fill="transparent" />
                 <circle cx={center + handleRadius * Math.cos(edgeAngle)} cy={center + handleRadius * Math.sin(edgeAngle)}
                   r={isMobile ? 4 : 3} fill="white" stroke={block.color} strokeWidth="1.5" pointerEvents="none"
                   opacity={showHandles ? 1 : 0} style={{ transition: 'opacity 120ms ease' }} />
@@ -1017,6 +1059,9 @@ export default function CircularChart({
   };
 
   // Center display: drag state > activeBlock/hoveredBlock > resting total > empty
+  // Center text stays within this width so it clears the ring and the inner callouts
+  const centerTextWidth = innerRadius * 1.3;
+
   const renderCenterDisplay = () => {
     const totalScheduledMinutes = timeBlocks.reduce(
       (sum, b) => sum + calculateDuration(b.startTime, b.endTime),
@@ -1071,21 +1116,30 @@ export default function CircularChart({
     const displayBlock = blockPreview ?? activeBlock ?? hoveredBlock;
     if (displayBlock) {
       const duration = calculateDuration(displayBlock.startTime, displayBlock.endTime);
-      const nameFontSize = isMobile ? 13 : 15;
       const detailFontSize = isMobile ? 10 : 11;
+      const name = fitCenterText(displayBlock.label, isMobile ? 13 : 15, centerTextWidth, 600, labelFontFamily);
+      const nameLineHeight = name.fontSize * 1.2;
+      // A second name line sits above the first; shift the stack down half a line to stay centered
+      const shift = (name.lines.length - 1) * nameLineHeight / 2;
+      const overlapNote = blockPreview && !previewValidation?.valid
+        ? fitCenterText('Overlaps another block. Move it to a free time.', isMobile ? 9 : 11, centerTextWidth, 400, labelFontFamily)
+        : null;
       return (
-        <g pointerEvents="none">
-          <text
-            x={center}
-            y={center - 14}
-            textAnchor="middle"
-            dominantBaseline="middle"
-            fill="var(--chart-label)"
-            fontWeight="600"
-            fontSize={nameFontSize}
-          >
-            {displayBlock.label}
-          </text>
+        <g pointerEvents="none" transform={`translate(0, ${shift})`}>
+          {name.lines.map((line, i) => (
+            <text
+              key={i}
+              x={center}
+              y={center - 14 - (name.lines.length - 1 - i) * nameLineHeight}
+              textAnchor="middle"
+              dominantBaseline="middle"
+              fill="var(--chart-label)"
+              fontWeight="600"
+              fontSize={name.fontSize}
+            >
+              {line}
+            </text>
+          ))}
           <text
             x={center}
             y={center + 3}
@@ -1107,11 +1161,11 @@ export default function CircularChart({
           >
             {formatDuration(duration)}
           </text>
-          {blockPreview && !previewValidation?.valid && (
-            <text x={center} y={center + 36} textAnchor="middle" fill="#ef4444" fontSize={isMobile ? 9 : 11}>
-              Overlaps another block. Move it to a free time.
+          {overlapNote?.lines.map((line, i) => (
+            <text key={i} x={center} y={center + 36 + i * overlapNote.fontSize * 1.2} textAnchor="middle" fill="#ef4444" fontSize={overlapNote.fontSize}>
+              {line}
             </text>
-          )}
+          ))}
         </g>
       );
     }
@@ -1137,8 +1191,13 @@ export default function CircularChart({
       const lines = current
         ? [current.block.label, `${formatCountdown(current.secondsLeft)} left`, `until ${formatClockTime(current.endMinutes)}`]
         : ['Free now', next ? `Next: ${next.block.label}` : '', next ? `in ${formatShortDuration(Math.ceil(next.minutesUntil))}` : ''];
-      const nameFontSize = isMobile ? 14 : 16;
       const detailFontSize = isMobile ? 10 : 12;
+      const nameFit = fitCenterText(lines[0], isMobile ? 14 : 16, centerTextWidth, 600, labelFontFamily);
+      const nameFontSize = nameFit.fontSize;
+      lines[0] = nameFit.lines.length > 1 ? (truncateToWidth(lines[0], centerTextWidth, (t) => measureTextWidth(t, nameFontSize, 600, labelFontFamily))?.text ?? lines[0]) : lines[0];
+      if (!current && lines[1]) {
+        lines[1] = truncateToWidth(lines[1], centerTextWidth, (t) => measureTextWidth(t, detailFontSize, 400, labelFontFamily))?.text ?? lines[1];
+      }
 
       return (
         <g pointerEvents="none">
@@ -1289,7 +1348,7 @@ export default function CircularChart({
 
         {renderCenterDisplay()}
       </svg>
-      {!readOnly && timeBlocks.length > 0 && (
+      {showHint && !readOnly && timeBlocks.length > 0 && (
         <p className="absolute bottom-2 inset-x-2 text-center text-[10px] sm:text-xs text-gray-500 dark:text-gray-400 pointer-events-none">
           Drag blocks to move · Drag dots to resize<br />
           Click or tap a block to edit its times

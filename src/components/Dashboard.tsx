@@ -17,6 +17,8 @@ import { PanelSection } from './PanelUI';
 import { LEGAL_TITLES, LegalContent, type LegalDoc } from './LegalContent';
 import AuthButtons from './AuthButtons';
 import AIAssistant from './AIAssistant';
+import SchedulesBoard from './SchedulesBoard';
+import { BLOCK_COLORS } from '../constants/colors';
 import type { DisplayMessage } from './AIAssistant';
 import LandingPage from './LandingPage';
 import type { NavRoute, TimeBlock } from '../types/schedule';
@@ -41,10 +43,7 @@ import {
 } from '../utils/timeUtils';
 import { renderChartImage, downloadChartImage, type ChartImage } from '../utils/exportUtils';
 
-const availableColors = [
-  '#f87171', '#60a5fa', '#34d399', '#fbbf24', '#a78bfa',
-  '#fb923c', '#65a30d', '#f472b6', '#38bdf8', '#c084fc',
-];
+const availableColors = BLOCK_COLORS;
 
 export default function Dashboard() {
   const [user, setUser] = useState<User | null>(null);
@@ -71,6 +70,22 @@ export default function Dashboard() {
       // Storage unavailable; the dot just comes back next visit
     }
   }, [openPanel, hasUnseenChangelog]);
+  // One-time announcement for the schedule board; remove once it's no longer new
+  const [showBoardBanner, setShowBoardBanner] = useState(() => {
+    try {
+      return localStorage.getItem('boardBannerDismissed') !== '1';
+    } catch {
+      return false;
+    }
+  });
+  const dismissBoardBanner = () => {
+    setShowBoardBanner(false);
+    try {
+      localStorage.setItem('boardBannerDismissed', '1');
+    } catch {
+      // Storage unavailable; the banner just comes back next visit
+    }
+  };
   const [timeBlocks, setTimeBlocks] = useState<TimeBlock[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [saveStatus, setSaveStatus] = useState<'saved' | 'saving' | 'error' | null>(null);
@@ -221,6 +236,8 @@ export default function Dashboard() {
         setCurrentScheduleId(null);
         setCurrentScheduleName('My Schedule');
         setAllSchedules([]);
+        // The board needs an account; land signed-out users back on the editor
+        setCurrentRoute((route) => (route === 'board' ? 'dashboard' : route));
       }
 
       setIsLoading(false);
@@ -354,6 +371,20 @@ export default function Dashboard() {
     }
   };
 
+  // Edits made on the board's zoomed-in card; keep the editor in step when it's the open schedule
+  const handleBoardBlocksChange = (scheduleId: string, blocks: TimeBlock[]) => {
+    setAllSchedules((previous) => previous.map((s) => (s.id === scheduleId ? { ...s, timeBlocks: blocks } : s)));
+    if (scheduleId === currentScheduleId) setTimeBlocks(blocks);
+  };
+
+  const handleDeletedFromBoard = (scheduleId: string, remaining: Schedule[]) => {
+    if (scheduleId !== currentScheduleId) return;
+    const next = remaining.find((s) => s.isDefault) ?? remaining[0];
+    setTimeBlocks(next?.timeBlocks ?? []);
+    setCurrentScheduleId(next?.id ?? null);
+    setCurrentScheduleName(next?.name ?? 'My Schedule');
+  };
+
   const handleClearAllBlocks = () => {
     if (
       !confirm(
@@ -386,38 +417,6 @@ export default function Dashboard() {
     if (!exportPreview) return;
     downloadChartImage(exportPreview);
     handleCloseExportPreview();
-  };
-
-  const handleCreateNewSchedule = async () => {
-    if (!user) {
-      setShowSignInPrompt(true);
-      return;
-    }
-
-    const scheduleName = prompt('Enter a name for the new schedule:', 'New Schedule');
-    if (!scheduleName) return;
-
-    try {
-      const newId = await saveSchedule(user.uid, {
-        name: scheduleName.trim(),
-        timeBlocks: [],
-        isDefault: false,
-      });
-
-      const schedules = await getUserSchedules(user.uid);
-      setAllSchedules(schedules);
-
-      setCurrentScheduleId(newId);
-      setCurrentScheduleName(scheduleName.trim());
-      setTimeBlocks([]);
-    } catch (error) {
-      console.error('Error creating schedule:', error);
-      if (error instanceof Error && error.message.includes('Maximum 10 schedules')) {
-        alert(error.message);
-      } else {
-        alert('Failed to create schedule');
-      }
-    }
   };
 
   const handleSignOut = async () => {
@@ -470,6 +469,15 @@ export default function Dashboard() {
       ),
     },
     {
+      route: 'board',
+      label: 'Schedule board',
+      icon: (
+        <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2V6zm10 0a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2V6zM4 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2v-2zm10 0a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2v-2z" />
+        </svg>
+      ),
+    },
+    {
       route: 'ai-assistant',
       label: 'AI Assistant',
       icon: (
@@ -499,10 +507,10 @@ export default function Dashboard() {
     },
     {
       route: 'changelog',
-      label: "What's new",
+      label: 'Changelog',
       icon: (
         <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 3v4M3 5h4M6 17v4m-2-2h4m5-16l2.286 6.857L21 12l-5.714 2.143L13 21l-2.286-6.857L5 12l5.714-2.143L13 3z" />
+          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
         </svg>
       ),
     },
@@ -553,9 +561,83 @@ export default function Dashboard() {
         </div>
       )}
 
+      {currentRoute === 'board' && user && (
+        <SchedulesBoard
+          user={user}
+          schedules={allSchedules}
+          currentScheduleId={currentScheduleId}
+          currentTimeBlocks={timeBlocks}
+          onSchedulesChange={setAllSchedules}
+          onBlocksChange={handleBoardBlocksChange}
+          onRenamed={(id, name) => {
+            if (id === currentScheduleId) setCurrentScheduleName(name);
+          }}
+          onDeleted={handleDeletedFromBoard}
+          onClose={() => setCurrentRoute('dashboard')}
+        />
+      )}
+
       {/* ═══════════════════════════════════════════════════
           FLOATING UI — z-40
       ═══════════════════════════════════════════════════ */}
+
+      {/* Schedule board announcement — bottom center, dismissed for good with ✕ */}
+      {currentRoute === 'dashboard' && showBoardBanner && !isLoading && (
+        <div
+          role="status"
+          className="fixed z-40 flex items-center gap-3 rounded-xl shadow-lg"
+          style={{
+            bottom: 16,
+            left: '50%',
+            transform: 'translateX(-50%)',
+            width: 'max-content',
+            maxWidth: 'calc(100vw - 32px)',
+            padding: '10px 10px 10px 14px',
+            background: 'var(--surface)',
+            border: '1px solid var(--border)',
+          }}
+        >
+          <span
+            className="flex-shrink-0 rounded-full px-1.5 text-[10px] font-semibold uppercase tracking-wide"
+            style={{ background: 'rgba(37,99,235,0.1)', color: '#2563eb', lineHeight: '16px' }}
+          >
+            New
+          </span>
+          <p className="m-0 text-sm" style={{ color: 'var(--text-primary)' }}>
+            See all your schedules side by side on the{' '}
+            <button
+              type="button"
+              onClick={() => {
+                dismissBoardBanner();
+                if (user) setCurrentRoute('board');
+                else setShowSignInPrompt(true);
+              }}
+              className="border-none bg-transparent shadow-none p-0 text-sm font-semibold text-blue-600 hover:underline"
+            >
+              Schedule board
+            </button>
+            . Got feedback?{' '}
+            <button
+              type="button"
+              onClick={() => setOpenPanel('feedback')}
+              className="border-none bg-transparent shadow-none p-0 text-sm font-semibold text-blue-600 hover:underline"
+            >
+              Let us know
+            </button>
+          </p>
+          <button
+            type="button"
+            onClick={dismissBoardBanner}
+            aria-label="Dismiss"
+            className="flex-shrink-0 flex items-center justify-center rounded-md border-none bg-transparent shadow-none p-0 hover:bg-black/5 dark:hover:bg-white/10"
+            style={{ width: 24, height: 24, color: 'var(--text-muted)' }}
+          >
+            <svg width="12" height="12" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M6 18L18 6M6 6l12 12" />
+            </svg>
+          </button>
+        </div>
+      )}
 
       {/* Hamburger — top-right 12px */}
       <button
@@ -947,6 +1029,8 @@ export default function Dashboard() {
                 onClick={() => {
                   if (isPanelRoute(item.route)) {
                     setOpenPanel(item.route);
+                  } else if (item.route === 'board' && !user) {
+                    setShowSignInPrompt(true);
                   } else {
                     setCurrentRoute(item.route);
                   }
@@ -965,6 +1049,14 @@ export default function Dashboard() {
                   {item.icon}
                 </span>
                 <span className="text-sm font-medium">{item.label}</span>
+                {item.route === 'board' && (
+                  <span
+                    className="ml-auto rounded-full px-1.5 text-[10px] font-semibold uppercase tracking-wide"
+                    style={{ background: 'rgba(37,99,235,0.1)', color: '#2563eb', lineHeight: '16px' }}
+                  >
+                    New
+                  </span>
+                )}
                 {item.route === 'changelog' && hasUnseenChangelog && (
                   <span className="ml-auto w-2 h-2 rounded-full bg-blue-600" aria-label="New updates" />
                 )}
@@ -972,50 +1064,6 @@ export default function Dashboard() {
             );
           })}
 
-          {/* Schedule switcher inside drawer when schedules exist */}
-          {allSchedules.length > 1 && (
-            <div style={{ borderTop: '1px solid var(--border)', marginTop: 4, paddingTop: 4 }}>
-              <div className="px-5 py-2 text-xs font-semibold uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>
-                Schedules
-              </div>
-              <div className="max-h-40 overflow-y-auto">
-                {allSchedules.map((s) => (
-                  <button
-                    key={s.id}
-                    onClick={() => { handleScheduleSelect(s.id); setCurrentRoute('dashboard'); setShowDrawer(false); }}
-                    className="w-full flex items-center gap-2.5 border-none shadow-none transition-colors rounded-none"
-                    style={{
-                      padding: '7px 20px',
-                      background: s.id === currentScheduleId ? 'rgba(37,99,235,0.06)' : 'transparent',
-                      cursor: 'pointer',
-                      textAlign: 'left',
-                    }}
-                  >
-                    <div
-                      className="w-1.5 h-1.5 rounded-full flex-shrink-0"
-                      style={{ background: s.id === currentScheduleId ? '#2563eb' : 'var(--text-muted)' }}
-                    />
-                    <span
-                      className="text-sm truncate flex-1"
-                      style={{ color: s.id === currentScheduleId ? '#2563eb' : 'var(--text-primary)' }}
-                    >
-                      {s.name}
-                    </span>
-                  </button>
-                ))}
-              </div>
-              <button
-                onClick={() => { handleCreateNewSchedule(); setShowDrawer(false); }}
-                className="w-full flex items-center gap-2.5 border-none shadow-none transition-colors rounded-none text-blue-600"
-                style={{ padding: '7px 20px', marginTop: '8px', background: 'transparent', cursor: 'pointer', textAlign: 'left' }}
-              >
-                <svg className="w-1.5 h-1.5 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={4} d="M12 4v16m8-8H4" />
-                </svg>
-                <span className="text-sm font-medium">New Schedule</span>
-              </button>
-            </div>
-          )}
         </nav>
 
         {/* Drawer footer */}
@@ -1222,7 +1270,7 @@ export default function Dashboard() {
         <FeedbackPage user={user} />
       </AppDialog>
 
-      <AppDialog isOpen={openPanel === 'changelog'} onClose={() => setOpenPanel(null)} title="What's new">
+      <AppDialog isOpen={openPanel === 'changelog'} onClose={() => setOpenPanel(null)} title="Changelog">
         <ChangelogPage />
       </AppDialog>
 

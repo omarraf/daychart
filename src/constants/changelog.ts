@@ -1,4 +1,4 @@
-// Release notes shown in the "What's new" popup, one entry per week. Newest first.
+// Release notes shown in the "Changelog" popup, one entry per week. Newest first.
 // Add a week at the top; `weekOf` is that week's Sunday as YYYY-MM-DD.
 // Keep it to changes users would notice, not small polish.
 
@@ -13,8 +13,10 @@ export interface ChangelogWeek {
 export const CHANGELOG: ChangelogWeek[] = [
   {
     weekOf: '2026-11-22',
-    title: 'Live mode, feedback, and a cleaner dial',
+    title: 'Schedule board, live mode, and a cleaner dial',
     changes: [
+      { type: 'new', text: 'Schedule board: see all your schedules side by side. Click one to zoom in and edit it right there, and use the arrow keys to flip between them.' },
+      { type: 'new', text: 'On the board, drag a block from one schedule onto another to copy it, select a few to compare them up close, and drop sticky notes anywhere.' },
       { type: 'new', text: 'Live mode: turn on Live to see a moving time hand, what you should be doing right now, and a countdown to what is next.' },
       { type: 'new', text: 'Send bugs, ideas and praise straight from the app with the new feedback form.' },
       { type: 'new', text: 'Schedules, Settings and Feedback open as popups, so you never leave your chart.' },

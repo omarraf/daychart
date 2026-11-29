@@ -75,7 +75,7 @@ function BoardNoteCard({
           fontSize: NOTE_FONT_SIZES[note.size] ?? NOTE_FONT_SIZES.s,
           lineHeight: 1.25,
           color: 'var(--text-primary)',
-          fontFamily: 'inherit',
+          fontFamily: 'var(--font-content)',
           cursor: 'text',
         }}
       />

@@ -6,6 +6,7 @@ import { formatTo12Hour } from '../utils/timeUtils';
 import { auth } from '../firebase';
 import { resendVerificationEmail } from '../auth';
 import { createCheckoutSession } from '../services/billingService';
+import { useAppearance, displayColor } from '../theme/appearance';
 
 /** Simple markdown-to-JSX renderer for AI responses */
 function renderMarkdown(text: string): React.ReactNode[] {
@@ -119,6 +120,7 @@ interface AIAssistantProps {
 }
 
 export default function AIAssistant({ timeBlocks, onApplySchedule, messages, setMessages }: AIAssistantProps) {
+  const { palette } = useAppearance();
   const [input, setInput] = useState('');
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -367,7 +369,7 @@ export default function AIAssistant({ timeBlocks, onApplySchedule, messages, set
                           >
                             <div
                               className="w-3 h-3 rounded-full flex-shrink-0"
-                              style={{ backgroundColor: block.color }}
+                              style={{ backgroundColor: displayColor(block.color, palette) }}
                             />
                             <span className="font-medium text-gray-700 dark:text-gray-200 flex-1 truncate">
                               {block.label}

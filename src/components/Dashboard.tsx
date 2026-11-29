@@ -11,13 +11,15 @@ import SchedulesPage from './SchedulesPage';
 import SettingsPage from './SettingsPage';
 import FeedbackPage from './FeedbackPage';
 import ChangelogPage from './ChangelogPage';
-import { LATEST_CHANGELOG_ID } from '../constants/changelog';
+import { LATEST_CHANGELOG_ID, TOUR_ID, TOUR_STORAGE_KEY } from '../constants/changelog';
 import AppDialog from './AppDialog';
 import { PanelSection } from './PanelUI';
 import { LEGAL_TITLES, LegalContent, type LegalDoc } from './LegalContent';
 import AuthButtons from './AuthButtons';
 import AIAssistant from './AIAssistant';
 import SchedulesBoard from './SchedulesBoard';
+import AppearanceSection from './AppearanceSection';
+import WhatsNewTour from './WhatsNewTour';
 import { BLOCK_COLORS } from '../constants/colors';
 import type { DisplayMessage } from './AIAssistant';
 import LandingPage from './LandingPage';
@@ -42,10 +44,12 @@ import {
   formatTo12Hour,
 } from '../utils/timeUtils';
 import { renderChartImage, downloadChartImage, type ChartImage } from '../utils/exportUtils';
+import { useAppearance, displayColor } from '../theme/appearance';
 
 const availableColors = BLOCK_COLORS;
 
 export default function Dashboard() {
+  const { palette } = useAppearance();
   const [user, setUser] = useState<User | null>(null);
   const [isGuestMode, setIsGuestMode] = useState(false);
   const [currentRoute, setCurrentRoute] = useState<NavRoute>('dashboard');
@@ -88,6 +92,26 @@ export default function Dashboard() {
   };
   const [timeBlocks, setTimeBlocks] = useState<TimeBlock[]>([]);
   const [isLoading, setIsLoading] = useState(true);
+  // One-time What's new slideshow for returning (signed-in) users; replayable from the Changelog
+  const [showTour, setShowTour] = useState(false);
+  useEffect(() => {
+    if (!user || isLoading) return;
+    try {
+      if (localStorage.getItem(TOUR_STORAGE_KEY) !== TOUR_ID) setShowTour(true);
+    } catch {
+      // Storage unavailable; skip the tour rather than show it every visit
+    }
+  }, [user, isLoading]);
+  const closeTour = () => {
+    setShowTour(false);
+    // The tour already introduces the board, so its banner would just repeat it
+    dismissBoardBanner();
+    try {
+      localStorage.setItem(TOUR_STORAGE_KEY, TOUR_ID);
+    } catch {
+      // Storage unavailable
+    }
+  };
   const [saveStatus, setSaveStatus] = useState<'saved' | 'saving' | 'error' | null>(null);
   const [viewMode, setViewMode] = useState<'linear' | 'circular'>('circular');
   // Plan mode is time-agnostic; Live mode adds the current-time hand and "now / next" readout
@@ -433,7 +457,7 @@ export default function Dashboard() {
 
   if (isLoading) {
     return (
-      <div className="flex items-center justify-center h-screen bg-gray-50 dark:bg-gray-950">
+      <div className="flex items-center justify-center h-screen canvas-dots">
         <div className="text-center">
           <div className="w-16 h-16 border-4 border-blue-600 border-t-transparent rounded-full animate-spin mx-auto mb-4"></div>
           <p className="text-gray-600 dark:text-gray-400">Loading...</p>
@@ -518,8 +542,7 @@ export default function Dashboard() {
 
   return (
     <div
-      className="fixed inset-0 overflow-hidden"
-      style={{ background: 'var(--page-bg)' }}
+      className="fixed inset-0 overflow-hidden canvas-dots"
     >
       {/* ═══════════════════════════════════════════════════
           CANVAS / ROUTE CONTENT
@@ -582,10 +605,10 @@ export default function Dashboard() {
       ═══════════════════════════════════════════════════ */}
 
       {/* Schedule board announcement — bottom center, dismissed for good with ✕ */}
-      {currentRoute === 'dashboard' && showBoardBanner && !isLoading && (
+      {currentRoute === 'dashboard' && showBoardBanner && !isLoading && !showTour && (
         <div
           role="status"
-          className="fixed z-40 flex items-center gap-3 rounded-xl shadow-lg"
+          className="rise-in fixed z-40 flex items-center gap-3 rounded-xl shadow-lg"
           style={{
             bottom: 16,
             left: '50%',
@@ -831,6 +854,7 @@ export default function Dashboard() {
             transform: 'translateX(-50%)',
             maxWidth: 'calc(100vw - 96px)',
             color: 'var(--text-primary)',
+            fontFamily: 'var(--font-display)',
           }}
           title="Switch schedule"
         >
@@ -960,7 +984,7 @@ export default function Dashboard() {
                 >
                   <div
                     className="rounded-full flex-shrink-0"
-                    style={{ width: 8, height: 8, background: block.color }}
+                    style={{ width: 8, height: 8, background: displayColor(block.color, palette) }}
                   />
                   <span
                     className="flex-1 text-sm font-medium truncate"
@@ -1253,6 +1277,7 @@ export default function Dashboard() {
           </>
         ) : (
           <div className="space-y-7">
+            <AppearanceSection />
             {user ? (
               <SettingsPage user={user} timeBlocks={[]} currentScheduleName="" />
             ) : (
@@ -1271,8 +1296,28 @@ export default function Dashboard() {
       </AppDialog>
 
       <AppDialog isOpen={openPanel === 'changelog'} onClose={() => setOpenPanel(null)} title="Changelog">
+        <button
+          type="button"
+          onClick={() => { setOpenPanel(null); setShowTour(true); }}
+          className="mb-5 inline-flex items-center gap-1.5 p-0 border-none bg-transparent shadow-none text-sm font-medium text-blue-600 hover:text-blue-700 dark:text-blue-400 dark:hover:text-blue-300"
+        >
+          <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M14.752 11.168l-3.197-2.132A1 1 0 0010 9.87v4.263a1 1 0 001.555.832l3.197-2.132a1 1 0 000-1.664z" />
+            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+          </svg>
+          Show what's new
+        </button>
         <ChangelogPage />
       </AppDialog>
+
+      <WhatsNewTour
+        isOpen={showTour}
+        onClose={closeTour}
+        onOpenBoard={() => {
+          if (user) setCurrentRoute('board');
+          else setShowSignInPrompt(true);
+        }}
+      />
 
       {/* Authentication modal for dashboard sign-in actions */}
       {showSignInPrompt && (

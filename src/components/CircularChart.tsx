@@ -1,4 +1,4 @@
-import { useState, useRef, useCallback, useEffect, useId } from 'react';
+import { useState, useRef, useCallback, useEffect, useId, useReducer } from 'react';
 import type { TimeBlock } from '../types/schedule';
 import {
   timeStringToMinutes,
@@ -11,6 +11,8 @@ import {
   validateTimeBlock,
   adjustTimeBlock,
 } from '../utils/timeUtils';
+import { useAppearance, displayColor, SKETCH_FONT } from '../theme/appearance';
+import { sketchPath, sketchCircle, seedFrom } from '../theme/sketch';
 
 type LabelOrientation = 'curved' | 'radial';
 
@@ -154,10 +156,10 @@ function getLuminance(hex: string): number | null {
   return 0.2126 * r + 0.7152 * g + 0.0722 * b;
 }
 
-// Light blocks (yellow, lime) get dark text; mid and dark tones keep white
+// Light blocks (pastels, yellow, sky) get dark text; mid and dark tones keep white
 function getBlockTextColor(blockColor: string): string {
   const luminance = getLuminance(blockColor);
-  return luminance !== null && luminance > 0.55 ? '#1f2937' : '#ffffff';
+  return luminance !== null && luminance > 0.4 ? '#1f2937' : '#ffffff';
 }
 
 interface CircularChartProps {
@@ -195,6 +197,14 @@ export default function CircularChart({
   showNow = false,
 }: CircularChartProps) {
   const svgRef = useRef<SVGSVGElement>(null);
+  const { palette, sketch } = useAppearance();
+  // Labels are fitted by measuring text, so measure again once a web font finishes loading
+  const [, remeasure] = useReducer((n: number) => n + 1, 0);
+  useEffect(() => {
+    const fonts = typeof document !== 'undefined' ? document.fonts : undefined;
+    fonts?.addEventListener('loadingdone', remeasure);
+    return () => fonts?.removeEventListener('loadingdone', remeasure);
+  }, []);
   const [nowMinutes, setNowMinutes] = useState(getCurrentMinutes);
   useEffect(() => {
     if (!showNow) return;
@@ -295,11 +305,19 @@ export default function CircularChart({
   const ringWidth = radius - innerRadius;
   const labelRadius = (radius + innerRadius) / 2;
   const labelPadding = Math.max(6, ringWidth * 0.08);
-  const labelFontSize = Math.min(16, Math.max(11, chartSize * 0.02));
+  // Kalam (Sketch style) runs small for its size, so it gets a little more room
+  const labelFontSize = Math.min(16, Math.max(11, chartSize * 0.02)) * (sketch ? 1.15 : 1);
   const minLabelFontSize = Math.max(10, labelFontSize * 0.85);
-  const labelFontFamily = typeof document !== 'undefined'
-    ? getComputedStyle(document.body).fontFamily
-    : 'sans-serif';
+  const labelWeight = sketch ? 700 : 600;
+  // In Sketch style a soft paper-colored halo lifts labels off the hatching
+  const labelHalo = sketch
+    ? { stroke: 'var(--page-bg)', strokeWidth: 4, strokeOpacity: 0.9, strokeLinejoin: 'round' as const, paintOrder: 'stroke' }
+    : {};
+  const labelFontFamily = sketch
+    ? SKETCH_FONT
+    : typeof document !== 'undefined'
+      ? getComputedStyle(document.body).fontFamily
+      : 'sans-serif';
 
   /**
    * Pick the label orientation that fits the block best:
@@ -606,8 +624,8 @@ export default function CircularChart({
           textAnchor="middle"
           dominantBaseline="middle"
           fill="var(--text-muted)"
-          fontSize={isMobile ? 10 : 11}
-          fontWeight="500"
+          fontSize={(isMobile ? 10 : 11) + (sketch ? 2 : 0)}
+          fontWeight={sketch ? 700 : 500}
         >
           {formatHourTo12Hour(hour)}
         </text>
@@ -735,7 +753,7 @@ export default function CircularChart({
         <g pointerEvents="none">
           <path id={pathId} d={describeLabelArc(center, center, labelRadius, startAngle, endAngle, isBottomHalf)} fill="none" />
           {placedLines.map((line, i) => (
-            <text key={i} dy={line.dy} fill={textColor} fontWeight="600" style={{ fontSize: `${fontSize}px` }}>
+            <text key={i} dy={line.dy} fill={textColor} fontWeight={labelWeight} style={{ fontSize: `${fontSize}px` }} {...labelHalo}>
               <textPath href={`#${pathId}`} startOffset="50%" textAnchor="middle">{line.text}</textPath>
             </text>
           ))}
@@ -752,7 +770,7 @@ export default function CircularChart({
     return (
       <g pointerEvents="none" transform={`rotate(${rotation}, ${x}, ${y})`}>
         {placedLines.map((line, i) => (
-          <text key={i} x={x} y={y} dy={line.dy} textAnchor="middle" fill={textColor} fontWeight="600" style={{ fontSize: `${fontSize}px` }}>
+          <text key={i} x={x} y={y} dy={line.dy} textAnchor="middle" fill={textColor} fontWeight={labelWeight} style={{ fontSize: `${fontSize}px` }} {...labelHalo}>
             {line.text}
           </text>
         ))}
@@ -824,7 +842,7 @@ export default function CircularChart({
             cx={center + dotRadius * Math.cos(dotAngle)}
             cy={center + dotRadius * Math.sin(dotAngle)}
             r={Math.max(3, calloutFontSize * 0.28)}
-            fill={block.color}
+            fill={displayColor(block.color, palette)}
           />
           <text
             x={x}
@@ -902,7 +920,7 @@ export default function CircularChart({
   };
 
   const renderTimeBlocks = () => {
-    return timeBlocks.map((originalBlock) => {
+    return timeBlocks.map((originalBlock, index) => {
       const block = blockPreview?.id === originalBlock.id ? blockPreview : originalBlock;
       const startMinutes = timeStringToMinutes(block.startTime);
       const duration = calculateDuration(block.startTime, block.endTime);
@@ -936,18 +954,46 @@ export default function CircularChart({
       const labelLayout = getBlockLabelLayout(block, startAngle, endAngle);
       const elapsedWash = getElapsedWash(block, startAngle);
 
-      const textColor = getBlockTextColor(block.color);
+      const color = displayColor(block.color, palette);
+      // Sketch blocks are a pale wash with hatching, so labels use the regular text color
+      const textColor = sketch ? 'var(--chart-label)' : getBlockTextColor(color);
+      const isInvalidPreview = blockPreview?.id === block.id && !previewValidation?.valid;
+      const sketchStrokes = sketch
+        ? sketchPath(path, {
+          seed: seedFrom(block.id),
+          roughness: 1.1,
+          bowing: 1.2,
+          stroke: isInvalidPreview ? '#ef4444' : color,
+          strokeWidth: 1.8,
+          fill: color,
+          fillStyle: 'hachure',
+          hachureGap: 10,
+          hachureAngle: -41,
+          fillWeight: 1,
+        })
+        : null;
       const isHovered = hoveredBlock?.id === block.id || activeBlock?.id === block.id;
       const showHandles = !canHover || isHovered || blockPreview?.id === block.id;
 
       return (
         // Hover lives on the group so moving from the block onto its handles keeps them visible
         // data-block-id lets a parent (the schedule board) tell which block a pointer landed on
-        <g key={block.id} data-block-id={block.id} onMouseEnter={() => setHoveredBlock(block)} onMouseLeave={() => setHoveredBlock(null)}>
+        // block-enter eases each block in when it first appears (see index.css)
+        <g
+          key={block.id}
+          data-block-id={block.id}
+          className="block-enter"
+          style={{ animationDelay: `${Math.min(index, 12) * 30}ms`, transformOrigin: `${center}px ${center}px` }}
+          onMouseEnter={() => setHoveredBlock(block)}
+          onMouseLeave={() => setHoveredBlock(null)}
+        >
+          {/* Sketch blocks are see-through washes; this backing hides the hour lines beneath */}
+          {sketch && <path d={path} fill="var(--page-bg)" pointerEvents="none" />}
           <path
             d={path}
-            fill={block.color}
-            stroke={blockPreview?.id === block.id && !previewValidation?.valid ? '#ef4444' : 'var(--chart-segment)'}
+            fill={color}
+            fillOpacity={sketch ? 0.32 : 1}
+            stroke={isInvalidPreview ? '#ef4444' : sketch ? 'none' : 'var(--chart-segment)'}
             strokeWidth="2"
             className={readOnly ? 'transition-opacity' : 'cursor-grab active:cursor-grabbing transition-opacity'}
             opacity={isHovered ? 0.85 : 1}
@@ -965,6 +1011,12 @@ export default function CircularChart({
             onMouseDown={(event) => event.stopPropagation()}
             onTouchStart={(event) => event.stopPropagation()}
           />
+          {sketchStrokes?.map((stroke, i) => (
+            <path key={i} d={stroke.d} fill={stroke.fill ?? 'none'} stroke={stroke.stroke} strokeWidth={stroke.strokeWidth}
+              strokeLinecap="round" strokeLinejoin="round" pointerEvents="none"
+              // Hatching stays light so labels on top read clearly; the outline stays strong
+              opacity={(stroke.kind === 'hatch' ? 0.4 : 1) * (isHovered ? 0.85 : 1)} />
+          ))}
           {elapsedWash && (
             <path d={elapsedWash.path} fill="var(--page-bg)" opacity={0.5} pointerEvents="none" />
           )}
@@ -995,7 +1047,7 @@ export default function CircularChart({
                 <circle cx={center + handleRadius * Math.cos(edgeAngle)} cy={center + handleRadius * Math.sin(edgeAngle)}
                   r={isMobile || !canHover ? 13 : 10} fill="transparent" />
                 <circle cx={center + handleRadius * Math.cos(edgeAngle)} cy={center + handleRadius * Math.sin(edgeAngle)}
-                  r={isMobile ? 4 : 3} fill="white" stroke={block.color} strokeWidth="1.5" pointerEvents="none"
+                  r={isMobile ? 4 : 3} fill="white" stroke={color} strokeWidth="1.5" pointerEvents="none"
                   opacity={showHandles ? 1 : 0} style={{ transition: 'opacity 120ms ease' }} />
               </g>
             );
@@ -1226,8 +1278,9 @@ export default function CircularChart({
             textAnchor="middle"
             dominantBaseline="middle"
             fill="var(--chart-label)"
-            fontWeight="700"
-            fontSize={bigFontSize}
+            fontWeight={sketch ? 700 : 600}
+            fontSize={bigFontSize * (sketch ? 1.1 : 1.08)}
+            style={{ fontFamily: 'var(--font-display)', fontVariantNumeric: 'tabular-nums' }}
           >
             {formatTotalTime(totalScheduledMinutes)}
           </text>
@@ -1263,6 +1316,7 @@ export default function CircularChart({
           maxHeight: '100vh',
           margin: '0 auto',
           touchAction: readOnly ? 'auto' : 'none',
+          fontFamily: labelFontFamily,
           userSelect: 'none',
           WebkitUserSelect: 'none',
         }}
@@ -1275,26 +1329,35 @@ export default function CircularChart({
         onPointerCancel={(event) => finishBlockDrag(event, true)}
         onLostPointerCapture={(event) => finishBlockDrag(event, true)}
       >
-        {/* Background circles */}
-        <circle
-          cx={center}
-          cy={center}
-          r={radius}
-          fill="none"
-          stroke="var(--chart-ring)"
-          strokeWidth="2"
-        />
-        <circle
-          cx={center}
-          cy={center}
-          r={innerRadius}
-          fill="none"
-          stroke="var(--chart-inner-ring)"
-          strokeWidth="2"
-        />
-
+        {/* Background circles (Sketch style draws its own on top of the segments) */}
+        {!sketch && (
+          <>
+            <circle
+              cx={center}
+              cy={center}
+              r={radius}
+              fill="none"
+              stroke="var(--chart-ring)"
+              strokeWidth="2"
+            />
+            <circle
+              cx={center}
+              cy={center}
+              r={innerRadius}
+              fill="none"
+              stroke="var(--chart-inner-ring)"
+              strokeWidth="2"
+            />
+          </>
+        )}
         {renderHourSegments()}
         {renderHourDividers()}
+        {sketch && [
+          ...sketchCircle(center, center, radius * 2, { seed: 7, roughness: 0.9, stroke: 'currentColor', strokeWidth: 1.6 }),
+          ...sketchCircle(center, center, innerRadius * 2, { seed: 11, roughness: 0.9, stroke: 'currentColor', strokeWidth: 1.4 }),
+        ].map((stroke, i) => (
+          <path key={`ring-${i}`} d={stroke.d} fill="none" stroke="var(--chart-tick)" strokeWidth={stroke.strokeWidth} strokeLinecap="round" />
+        ))}
         {renderHourTicks()}
         {renderTimeBlocks()}
         {renderInnerCallouts()}

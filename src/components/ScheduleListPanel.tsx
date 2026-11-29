@@ -1,5 +1,6 @@
 import type { TimeBlock } from '../types/schedule';
 import { formatTo12Hour, calculateDuration, formatDuration, sortTimeBlocks } from '../utils/timeUtils';
+import { useAppearance, displayColor } from '../theme/appearance';
 
 interface ScheduleListPanelProps {
   timeBlocks: TimeBlock[];
@@ -8,6 +9,7 @@ interface ScheduleListPanelProps {
 }
 
 export default function ScheduleListPanel({ timeBlocks, onBlockClick, onClose }: ScheduleListPanelProps) {
+  const { palette } = useAppearance();
   const sorted = sortTimeBlocks(timeBlocks);
 
   // Calculate total scheduled time
@@ -55,7 +57,7 @@ export default function ScheduleListPanel({ timeBlocks, onBlockClick, onClose }:
                   >
                     <div
                       className="w-3 h-3 rounded-full flex-shrink-0"
-                      style={{ backgroundColor: block.color }}
+                      style={{ backgroundColor: displayColor(block.color, palette) }}
                     />
                     <span className="font-medium text-gray-900 dark:text-gray-100 flex-1 truncate text-sm">
                       {block.label}

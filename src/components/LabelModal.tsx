@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import Modal from 'react-modal';
 import { formatDuration, calculateDuration, formatTo12Hour } from '../utils/timeUtils';
+import { useAppearance, displayColor } from '../theme/appearance';
 
 function TimePicker({ label, value, onChange }: {
   label: string;
@@ -80,11 +81,15 @@ export default function LabelModal({
   onClose,
   onSave,
   onDelete,
-  availableColors,
+  availableColors: baseColors,
   mode = 'create',
   initialLabel = '',
-  initialColor,
+  initialColor: savedColor,
 }: LabelModalProps) {
+  // Offer and highlight colors in the palette chosen under Settings › Appearance
+  const { palette } = useAppearance();
+  const availableColors = baseColors.map((color) => displayColor(color, palette));
+  const initialColor = savedColor ? displayColor(savedColor, palette) : undefined;
   const [label, setLabel] = useState(initialLabel);
   const [selectedColor, setSelectedColor] = useState(initialColor || availableColors[0]);
   const [editedStart, setEditedStart] = useState(startTime);

@@ -30,7 +30,7 @@ export default function AppDialog({ isOpen, onClose, title, children }: AppDialo
         className="flex items-center justify-between gap-4 px-5 sm:px-6 py-4 flex-shrink-0"
         style={{ borderBottom: '1px solid var(--border)' }}
       >
-        <h2 className="text-lg font-bold my-0" style={{ color: 'var(--text-primary)' }}>
+        <h2 className="text-xl font-semibold my-0" style={{ color: 'var(--text-primary)', fontFamily: 'var(--font-display)' }}>
           {title}
         </h2>
         <button

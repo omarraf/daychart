@@ -22,6 +22,7 @@ export const CHANGELOG: ChangelogWeek[] = [
       { type: 'new', text: 'Schedules, Settings and Feedback open as popups, so you never leave your chart.' },
       { type: 'new', text: 'Your schedule name now shows under the toolbar. Click it to switch schedules.' },
       { type: 'improved', text: 'Labels on the dial follow the curve, fit inside their block, and are never upside down. Short blocks get their labels shown inside the ring.' },
+      { type: 'improved', text: 'Better share images: Square and Story sizes, a legend with every block and its times, and Copy and Share buttons.' },
       { type: 'improved', text: 'Schedules list: click a card to open it, star one to make it your default.' },
       { type: 'improved', text: 'A cleaner start and end time picker with an AM/PM switch.' },
     ],

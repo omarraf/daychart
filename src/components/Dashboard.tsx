@@ -43,7 +43,6 @@ import {
   formatDuration,
   formatTo12Hour,
 } from '../utils/timeUtils';
-import { renderChartImage, downloadChartImage, type ChartImage } from '../utils/exportUtils';
 import { useAppearance, displayColor } from '../theme/appearance';
 
 const availableColors = BLOCK_COLORS;
@@ -194,8 +193,7 @@ export default function Dashboard() {
   const [currentScheduleName, setCurrentScheduleName] = useState<string>('My Schedule');
   const [allSchedules, setAllSchedules] = useState<Schedule[]>([]);
   const chartContainerRef = useRef<HTMLDivElement>(null);
-  const [isExporting, setIsExporting] = useState(false);
-  const [exportPreview, setExportPreview] = useState<ChartImage | null>(null);
+  const [showShare, setShowShare] = useState(false);
 
   // AI Assistant chat state (lifted up to persist across navigation)
   const [aiMessages, setAiMessages] = useState<DisplayMessage[]>([
@@ -418,29 +416,6 @@ export default function Dashboard() {
       return;
     }
     setTimeBlocks([]);
-  };
-
-  const handleExportChart = async () => {
-    const svgEl = chartContainerRef.current?.querySelector('svg');
-    if (!svgEl) return;
-    setIsExporting(true);
-    try {
-      const image = await renderChartImage(svgEl as SVGSVGElement, currentScheduleName, isDark);
-      setExportPreview(image);
-    } finally {
-      setIsExporting(false);
-    }
-  };
-
-  const handleCloseExportPreview = () => {
-    if (exportPreview) URL.revokeObjectURL(exportPreview.url);
-    setExportPreview(null);
-  };
-
-  const handleConfirmDownload = () => {
-    if (!exportPreview) return;
-    downloadChartImage(exportPreview);
-    handleCloseExportPreview();
   };
 
   const handleSignOut = async () => {
@@ -761,14 +736,13 @@ export default function Dashboard() {
             </>
           )}
 
-          {/* Export button — circular mode only, when blocks exist */}
-          {viewMode === 'circular' && timeBlocks.length > 0 && (
+          {/* Share/export button — when blocks exist; icon-only on mobile */}
+          {timeBlocks.length > 0 && (
             <>
               <div className="hidden sm:block" style={{ width: 1, height: 16, background: 'var(--border)', margin: '0 4px', flexShrink: 0 }} />
               <button
-                onClick={handleExportChart}
-                disabled={isExporting}
-                className="border-none shadow-none rounded-full transition-colors flex items-center justify-center gap-1 px-2.5 hidden sm:flex"
+                onClick={() => setShowShare(true)}
+                className="border-none shadow-none rounded-full transition-colors flex items-center justify-center gap-1 px-2.5"
                 style={{
                   height: 24,
                   background: 'transparent',
@@ -777,14 +751,13 @@ export default function Dashboard() {
                   fontSize: 12,
                   fontWeight: 500,
                   whiteSpace: 'nowrap',
-                  opacity: isExporting ? 0.5 : 1,
                 }}
-                title="Export as PNG"
+                title="Share as an image"
               >
                 <svg width="11" height="11" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
                 </svg>
-                <span>{isExporting ? 'Exporting…' : 'Export'}</span>
+                <span className="hidden sm:inline">Export</span>
               </button>
             </>
           )}
@@ -1228,14 +1201,13 @@ export default function Dashboard() {
         />
       )}
 
-      {/* Export Preview Modal */}
-      {exportPreview && (
-        <ExportPreviewModal
-          imageUrl={exportPreview.url}
-          onClose={handleCloseExportPreview}
-          onDownload={handleConfirmDownload}
-        />
-      )}
+      {/* Share your day: image export */}
+      <ExportPreviewModal
+        isOpen={showShare}
+        onClose={() => setShowShare(false)}
+        timeBlocks={timeBlocks}
+        scheduleName={currentScheduleName}
+      />
 
       {/* Menu panels */}
       <AppDialog isOpen={openPanel === 'schedules'} onClose={() => setOpenPanel(null)} title="Your Schedules">

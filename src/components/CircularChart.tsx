@@ -830,6 +830,7 @@ export default function CircularChart({
       return (
         <g
           key={`callout-${block.id}`}
+          data-callout=""
           data-block-id={block.id}
           opacity={centerBusy && !isFocused ? 0.25 : 1}
           className="transition-opacity"
@@ -1409,7 +1410,7 @@ export default function CircularChart({
           </g>
         )}
 
-        {renderCenterDisplay()}
+        <g data-center-display="">{renderCenterDisplay()}</g>
       </svg>
       {showHint && !readOnly && timeBlocks.length > 0 && (
         <p className="absolute bottom-2 inset-x-2 text-center text-[10px] sm:text-xs text-gray-500 dark:text-gray-400 pointer-events-none">

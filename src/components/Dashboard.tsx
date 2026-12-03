@@ -44,13 +44,15 @@ import {
   formatTo12Hour,
 } from '../utils/timeUtils';
 import { useAppearance, displayColor } from '../theme/appearance';
+import { loadGuestDraft, saveGuestDraft, clearGuestDraft } from '../utils/guestDraft';
 
 const availableColors = BLOCK_COLORS;
 
 export default function Dashboard() {
   const { palette } = useAppearance();
   const [user, setUser] = useState<User | null>(null);
-  const [isGuestMode, setIsGuestMode] = useState(false);
+  // A visitor who already drew something goes straight back to their chart instead of the landing page
+  const [isGuestMode, setIsGuestMode] = useState(() => loadGuestDraft() !== null);
   const [currentRoute, setCurrentRoute] = useState<NavRoute>('dashboard');
   // Menu panels open as popups over the chart instead of replacing it
   const [openPanel, setOpenPanel] = useState<PanelRoute | null>(null);
@@ -250,13 +252,48 @@ export default function Dashboard() {
             setCurrentScheduleId(defaultSchedule.id);
             setCurrentScheduleName(defaultSchedule.name);
           }
+
+          // Carry a chart drawn while signed out into the account and open it
+          const draft = loadGuestDraft();
+          if (draft) {
+            try {
+              const isFirstSchedule = schedules.length === 0;
+              const newId = await saveSchedule(currentUser.uid, {
+                name: draft.name,
+                timeBlocks: draft.timeBlocks,
+                isDefault: isFirstSchedule,
+              });
+              clearGuestDraft();
+              const now = new Date();
+              setAllSchedules((previous) => [
+                ...previous,
+                {
+                  id: newId,
+                  name: draft.name,
+                  timeBlocks: draft.timeBlocks,
+                  userId: currentUser.uid,
+                  isDefault: isFirstSchedule,
+                  isTemplate: false,
+                  createdAt: now,
+                  updatedAt: now,
+                },
+              ]);
+              setTimeBlocks(draft.timeBlocks);
+              setCurrentScheduleId(newId);
+              setCurrentScheduleName(draft.name);
+            } catch (error) {
+              // Keep the draft on this device (e.g. at the 10 schedule limit) so nothing is lost
+              console.error('Error saving guest chart to account:', error);
+            }
+          }
         } catch (error) {
           console.error('Error loading schedules:', error);
         }
       } else {
-        setTimeBlocks([]);
+        const draft = loadGuestDraft();
+        setTimeBlocks(draft?.timeBlocks ?? []);
         setCurrentScheduleId(null);
-        setCurrentScheduleName('My Schedule');
+        setCurrentScheduleName(draft?.name ?? 'My Schedule');
         setAllSchedules([]);
         // The board needs an account; land signed-out users back on the editor
         setCurrentRoute((route) => (route === 'board' ? 'dashboard' : route));
@@ -267,6 +304,12 @@ export default function Dashboard() {
 
     return () => unsubscribe();
   }, []);
+
+  // Signed-out charts are kept on this device as they're drawn
+  useEffect(() => {
+    if (isLoading || user || !isGuestMode) return;
+    saveGuestDraft({ name: currentScheduleName, timeBlocks });
+  }, [isLoading, user, isGuestMode, currentScheduleName, timeBlocks]);
 
   const handleSaveSchedule = async () => {
     if (!user) {

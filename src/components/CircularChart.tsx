@@ -1,4 +1,4 @@
-import { useState, useRef, useCallback, useEffect, useId, useReducer } from 'react';
+import { useState, useRef, useCallback, useEffect, useLayoutEffect, useId, useReducer } from 'react';
 import type { TimeBlock } from '../types/schedule';
 import {
   timeStringToMinutes,
@@ -212,10 +212,33 @@ export default function CircularChart({
     const interval = window.setInterval(() => setNowMinutes(getCurrentMinutes()), 1000);
     return () => window.clearInterval(interval);
   }, [showNow]);
-  // Mouse users see resize dots only on the hovered block; touch users always see them
+  // Mouse users see resize dots on the hovered block. Touch can't hover, so a tap selects a
+  // block instead: its dots show, and a second tap opens it for editing.
   const [canHover] = useState(() =>
     typeof window !== 'undefined' && window.matchMedia?.('(hover: hover) and (pointer: fine)').matches
   );
+  const [selectedBlockId, setSelectedBlockId] = useState<string | null>(null);
+  // Where the resting center readout (total, live countdown) sits, so callouts can stop short of it
+  const centerDisplayRef = useRef<SVGGElement>(null);
+  const [centerBox, setCenterBox] = useState<{ x: number; y: number; width: number; height: number } | null>(null);
+  const selectedBlock = canHover ? null : timeBlocks.find((block) => block.id === selectedBlockId) ?? null;
+  // A tap anywhere that isn't on a block (the empty ring, the center, outside the chart) deselects
+  useEffect(() => {
+    if (!selectedBlockId) return;
+    const clearOnOutsideTap = (event: PointerEvent) => {
+      if (!(event.target instanceof Element) || !event.target.closest('[data-block-id]')) setSelectedBlockId(null);
+    };
+    document.addEventListener('pointerdown', clearOnOutsideTap, true);
+    return () => document.removeEventListener('pointerdown', clearOnOutsideTap, true);
+  }, [selectedBlockId]);
+  // Touch: the first tap selects a block, a tap on the selected block opens it
+  const tapBlock = (block: TimeBlock) => {
+    if (!canHover && selectedBlockId !== block.id) {
+      setSelectedBlockId(block.id);
+      return;
+    }
+    onBlockClick(block);
+  };
   const labelIdPrefix = `block-label-${useId().replace(/:/g, '')}`;
   // Labels are fitted using measured text widths, so re-fit once web fonts finish loading
   const [, setFontsLoaded] = useState(false);
@@ -250,6 +273,8 @@ export default function CircularChart({
     preview: TimeBlock;
   } | null>(null);
   const [blockPreview, setBlockPreview] = useState<TimeBlock | null>(null);
+  // Something other than the resting readout fills the center (a block's details, a drag)
+  const isCenterBusy = !!(blockPreview || activeBlock || hoveredBlock || selectedBlock || (isDragging && hasMovedEnough));
   const previewValidation = blockPreview
     ? validateTimeBlock(blockPreview, timeBlocks, blockPreview.id)
     : null;
@@ -277,9 +302,6 @@ export default function CircularChart({
 
   const mobileHeightOffset = 120; // floating pill + schedule title, no bottom nav
   const desktopHeightOffset = 120; // floating pill + schedule title
-  const heightBound = viewport.height
-    ? viewport.height - (isMobile ? mobileHeightOffset : desktopHeightOffset) - estimatedLabelMargin * 2
-    : defaultSize;
 
   const sidePadding = isMobile ? 8 : 24;
   const availableWidth = viewport.width - (sidebarOpen && viewport.width >= 640 ? sidebarWidth : 0);
@@ -289,15 +311,34 @@ export default function CircularChart({
 
   const minSize = isMobile ? 280 : 380;
   const maxSize = isMobile ? 900 : 1400;
-  const boundedSize = Math.min(Math.max(Math.min(heightBound, widthBound), minSize), maxSize);
+  const hourLabelFontSize = (isMobile ? 10 : 11) + (sketch ? 2 : 0);
+  // Empty canvas left below the 12 PM label for a chart of size `size`
+  const spaceBelowHourLabel = (size: number) =>
+    Math.max(baseLabelMargin, size * 0.085) + size * 0.5 - size * 0.42 - Math.max(6, size * 0.02) - hourLabelFontSize;
+  const fitSize = (reserved: number) => {
+    const heightBound = viewport.height
+      ? viewport.height - (isMobile ? mobileHeightOffset : desktopHeightOffset) - reserved - estimatedLabelMargin * 2
+      : defaultSize;
+    return Math.min(Math.max(Math.min(heightBound, widthBound), minSize), maxSize);
+  };
+
+  // The usage hint sits under the chart, tucked up into the empty space below 12 PM. Its
+  // height is still reserved so it stays clear of anything pinned to the bottom (banner).
+  const hintVisible = showHint && !readOnly && timeBlocks.length > 0;
+  const hintHeight = hintVisible ? (isMobile ? 32 : 40) : 0;
+  const hintGap = 6;
+  const boundedSize = fitSize(hintHeight);
   const chartSize = previewSize ?? (Number.isFinite(boundedSize) ? boundedSize : defaultSize);
+  const hintSpace = hintVisible ? spaceBelowHourLabel(chartSize) - hintGap - hintHeight : 0;
+  const hintBottom = Math.max(0, hintSpace); // from the svg's bottom edge
+  const hintPadding = Math.max(0, -hintSpace); // what doesn't fit pads the chart's box
 
   const labelMargin = Math.max(baseLabelMargin, chartSize * 0.085);
   const canvasSize = chartSize + labelMargin * 2;
   const center = canvasSize / 2;
   const radius = chartSize * 0.39;
   const innerRadius = radius * 0.62;
-  const labelRadiusOffset = chartSize * 0.1;
+  const hourLabelGap = Math.max(6, chartSize * 0.02);
   const tickInnerOffset = chartSize * 0.01;
   const tickOuterOffset = chartSize * 0.03;
 
@@ -599,9 +640,11 @@ export default function CircularChart({
     setHoveredBlock(null);
     if (cancelled) return;
     if (!drag.moved) {
-      onBlockClick(drag.block);
-    } else if (validateTimeBlock(drag.preview, timeBlocks, drag.block.id).valid) {
-      onBlockChanged(drag.preview);
+      tapBlock(drag.block);
+    } else {
+      // Keep a just-moved block selected on touch so its dots stay up for fine-tuning
+      if (!canHover) setSelectedBlockId(drag.block.id);
+      if (validateTimeBlock(drag.preview, timeBlocks, drag.block.id).valid) onBlockChanged(drag.preview);
     }
   };
 
@@ -612,19 +655,26 @@ export default function CircularChart({
     for (const hour of hoursToShow) {
       const angle = (hour / 24) * 360;
       const angleRad = ((angle - 90) * Math.PI) / 180;
-      const labelRadius = radius + labelRadiusOffset;
-      const x = center + labelRadius * Math.cos(angleRad);
-      const y = center + labelRadius * Math.sin(angleRad);
+      // Anchor each label by the edge facing the ring, so the gap past the tick is the
+      // same at every hour (centering made the wide side labels hug the ring while
+      // 12 AM / 12 PM floated off it).
+      const cos = Math.cos(angleRad);
+      const sin = Math.sin(angleRad);
+      const labelRadius = radius + tickOuterOffset + hourLabelGap;
+      const x = center + labelRadius * cos;
+      const y = center + labelRadius * sin;
+      const textAnchor = cos > 0.3 ? 'start' : cos < -0.3 ? 'end' : 'middle';
+      const dominantBaseline = sin > 0.3 ? 'hanging' : sin < -0.3 ? 'alphabetic' : 'middle';
 
       labels.push(
         <text
           key={`hour-${hour}`}
           x={x}
           y={y}
-          textAnchor="middle"
-          dominantBaseline="middle"
+          textAnchor={textAnchor}
+          dominantBaseline={dominantBaseline}
           fill="var(--text-muted)"
-          fontSize={(isMobile ? 10 : 11) + (sketch ? 2 : 0)}
+          fontSize={hourLabelFontSize}
           fontWeight={sketch ? 700 : 500}
         >
           {formatHourTo12Hour(hour)}
@@ -814,18 +864,39 @@ export default function CircularChart({
       return [{ ...candidate, labelRad }];
     });
 
-    const centerBusy = !!(blockPreview || activeBlock || hoveredBlock || (isDragging && hasMovedEnough));
+    const centerBusy = isCenterBusy;
+    const measureCallout = (t: string) => measureTextWidth(t, calloutFontSize, 500, labelFontFamily);
+    // How far a callout can run inward along its angle before reaching the center readout
+    const roomBeforeCenter = (angle: number) => {
+      if (!centerBox) return maxLength;
+      const pad = calloutFontSize * 0.35 + 2;
+      const cos = Math.cos(angle);
+      const sin = Math.sin(angle);
+      for (let r = textRadius; r > 0; r -= 1) {
+        const px = center + r * cos;
+        const py = center + r * sin;
+        if (px > centerBox.x - pad && px < centerBox.x + centerBox.width + pad
+          && py > centerBox.y - pad && py < centerBox.y + centerBox.height + pad) {
+          return Math.max(0, textRadius - r - 2);
+        }
+      }
+      return maxLength;
+    };
 
-    return placed.map(({ originalBlock, block, text, midRad, labelRad }) => {
+    return placed.map(({ originalBlock, block, text: fullText, midRad, labelRad }) => {
       const dotAngle = midRad - Math.PI / 2;
       const labelAngle = labelRad - Math.PI / 2;
+      const room = Math.min(maxLength, roomBeforeCenter(labelAngle));
+      const fitted = room < maxLength ? truncateToWidth(block.label, room, measureCallout) : { text: fullText, kept: block.label.length };
+      // Too little of the name left to read: keep just the dot (tapping it still shows the block)
+      const text = fitted && fitted.kept >= Math.min(block.label.length, MIN_VISIBLE_LABEL_CHARS) ? fitted.text : null;
       const x = center + textRadius * Math.cos(labelAngle);
       const y = center + textRadius * Math.sin(labelAngle);
       const labelDeg = (labelRad * 180) / Math.PI;
       // Same reading rule as radial labels: right half reads outward, left half inward
       const isRightHalf = labelDeg < 180;
       const rotation = isRightHalf ? labelDeg - 90 : labelDeg + 90;
-      const isFocused = hoveredBlock?.id === block.id || activeBlock?.id === block.id;
+      const isFocused = hoveredBlock?.id === block.id || activeBlock?.id === block.id || selectedBlock?.id === block.id;
 
       return (
         <g
@@ -835,8 +906,8 @@ export default function CircularChart({
           opacity={centerBusy && !isFocused ? 0.25 : 1}
           className="transition-opacity"
           style={{ cursor: readOnly ? 'default' : 'pointer' }}
-          onClick={() => !readOnly && onBlockClick(originalBlock)}
-          onMouseEnter={() => setHoveredBlock(block)}
+          onClick={() => !readOnly && tapBlock(originalBlock)}
+          onMouseEnter={() => canHover && setHoveredBlock(block)}
           onMouseLeave={() => setHoveredBlock(null)}
         >
           <circle
@@ -845,7 +916,11 @@ export default function CircularChart({
             r={Math.max(3, calloutFontSize * 0.28)}
             fill={displayColor(block.color, palette)}
           />
-          <text
+          {/* A bare dot is a small target, so give it a finger-sized hit area */}
+          {!text && (
+            <circle cx={center + dotRadius * Math.cos(dotAngle)} cy={center + dotRadius * Math.sin(dotAngle)} r={12} fill="transparent" />
+          )}
+          {text && <text
             x={x}
             y={y}
             dy={calloutFontSize * 0.35}
@@ -856,7 +931,7 @@ export default function CircularChart({
             style={{ fontSize: `${calloutFontSize}px` }}
           >
             {text}
-          </text>
+          </text>}
         </g>
       );
     });
@@ -921,7 +996,13 @@ export default function CircularChart({
   };
 
   const renderTimeBlocks = () => {
-    return timeBlocks.map((originalBlock, index) => {
+    // The selected block draws last so a neighbor can't cover its resize dots. Only selection
+    // reorders: moving a node mid-drag would drop its pointer capture.
+    const ordered = selectedBlock
+      ? [...timeBlocks.filter((block) => block.id !== selectedBlock.id), selectedBlock]
+      : timeBlocks;
+    return ordered.map((originalBlock) => {
+      const index = timeBlocks.indexOf(originalBlock);
       const block = blockPreview?.id === originalBlock.id ? blockPreview : originalBlock;
       const startMinutes = timeStringToMinutes(block.startTime);
       const duration = calculateDuration(block.startTime, block.endTime);
@@ -973,8 +1054,10 @@ export default function CircularChart({
           fillWeight: 1,
         })
         : null;
-      const isHovered = hoveredBlock?.id === block.id || activeBlock?.id === block.id;
-      const showHandles = !canHover || isHovered || blockPreview?.id === block.id;
+      const isHovered = hoveredBlock?.id === block.id || activeBlock?.id === block.id || selectedBlock?.id === block.id;
+      const showHandles = isHovered || blockPreview?.id === block.id;
+      // Hidden touch handles don't catch drags, so pressing near a block's edge moves it
+      const handlesActive = canHover || showHandles;
 
       return (
         // Hover lives on the group so moving from the block onto its handles keeps them visible
@@ -985,7 +1068,7 @@ export default function CircularChart({
           data-block-id={block.id}
           className="block-enter"
           style={{ animationDelay: `${Math.min(index, 12) * 30}ms`, transformOrigin: `${center}px ${center}px` }}
-          onMouseEnter={() => setHoveredBlock(block)}
+          onMouseEnter={() => canHover && setHoveredBlock(block)}
           onMouseLeave={() => setHoveredBlock(null)}
         >
           {/* Sketch blocks are see-through washes; this backing hides the hour lines beneath */}
@@ -1040,6 +1123,7 @@ export default function CircularChart({
               : innerRadius + (radius - innerRadius) * 0.75;
             return (
               <g key={edge}
+                pointerEvents={handlesActive ? undefined : 'none'}
                 onPointerDown={(event) => startBlockDrag(event, originalBlock, edge)}
                 onMouseDown={(event) => event.stopPropagation()}
                 onTouchStart={(event) => event.stopPropagation()}
@@ -1166,7 +1250,7 @@ export default function CircularChart({
     }
 
     // Hovered/active block (segment hover or list hover)
-    const displayBlock = blockPreview ?? activeBlock ?? hoveredBlock;
+    const displayBlock = blockPreview ?? activeBlock ?? hoveredBlock ?? selectedBlock;
     if (displayBlock) {
       const duration = calculateDuration(displayBlock.startTime, displayBlock.endTime);
       const detailFontSize = isMobile ? 10 : 11;
@@ -1303,8 +1387,25 @@ export default function CircularChart({
     return null;
   };
 
+  // Re-measure the resting readout after each render; callouts are dimmed while it's busy, so
+  // they keep the resting fit instead of jumping around on every hover
+  useLayoutEffect(() => {
+    if (isCenterBusy || !centerDisplayRef.current) return;
+    const { x, y, width, height } = centerDisplayRef.current.getBBox();
+    const next = width > 0 ? { x, y, width, height } : null;
+    setCenterBox((previous) => {
+      if (!next || !previous) return next === previous ? previous : next;
+      const same = Math.abs(previous.x - next.x) < 0.5 && Math.abs(previous.y - next.y) < 0.5
+        && Math.abs(previous.width - next.width) < 0.5 && Math.abs(previous.height - next.height) < 0.5;
+      return same ? previous : next;
+    });
+  }, [isCenterBusy, timeBlocks, canvasSize, showNow, nowMinutes, sketch, labelFontFamily]);
+
   return (
-    <div className="relative flex-1 flex items-center justify-center overflow-hidden select-none">
+    <div
+      className="relative flex-1 flex items-center justify-center overflow-hidden select-none"
+      style={hintPadding ? { paddingBottom: hintPadding } : undefined}
+    >
       <svg
         ref={svgRef}
         width={canvasSize}
@@ -1410,12 +1511,18 @@ export default function CircularChart({
           </g>
         )}
 
-        <g data-center-display="">{renderCenterDisplay()}</g>
+        <g ref={centerDisplayRef} data-center-display="">{renderCenterDisplay()}</g>
       </svg>
-      {showHint && !readOnly && timeBlocks.length > 0 && (
-        <p className="absolute bottom-2 inset-x-2 text-center text-[10px] sm:text-xs text-gray-500 dark:text-gray-400 pointer-events-none">
-          Drag blocks to move · Drag dots to resize<br />
-          Click or tap a block to edit its times
+      {hintVisible && (
+        <p
+          className="absolute inset-x-2 m-0 text-center text-gray-500 dark:text-gray-400 pointer-events-none"
+          style={{ bottom: hintBottom, fontSize: isMobile ? 11 : 12, lineHeight: `${hintHeight / 2}px` }}
+        >
+          {canHover ? (
+            <>Drag blocks to move · Drag dots to resize<br />Click a block to edit its times</>
+          ) : (
+            <>Drag blocks to move · Tap a block to resize it<br />Tap it again to edit its times</>
+          )}
         </p>
       )}
     </div>

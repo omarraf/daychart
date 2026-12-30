@@ -133,7 +133,8 @@ export default function Dashboard() {
       return !previous;
     });
   };
-  const [showBlockList, setShowBlockList] = useState(true);
+  // Open beside the chart on wider screens; on phones it would cover the chart, so start closed
+  const [showBlockList, setShowBlockList] = useState(() => typeof window === 'undefined' || window.innerWidth >= 640);
   const [blockListWidth, setBlockListWidth] = useState(280);
   const [viewportWidth, setViewportWidth] = useState(() => typeof window !== 'undefined' ? window.innerWidth : 1024);
   const [isResizingBlockList, setIsResizingBlockList] = useState(false);
@@ -714,9 +715,9 @@ export default function Dashboard() {
             top: 12,
             left: '50%',
             transform: 'translateX(-50%)',
-            maxWidth: 'calc(100vw - 72px)',
+            maxWidth: 'calc(100vw - 92px)', // clears the 32px menu button on the right
             height: 32,
-            padding: '0 6px',
+            padding: '0 4px',
             background: 'var(--surface)',
             border: '1px solid var(--border)',
             gap: 0,
@@ -725,7 +726,7 @@ export default function Dashboard() {
           {/* Linear toggle */}
           <button
             onClick={() => setViewMode('linear')}
-            className="border-none shadow-none rounded-full px-2.5 py-1 text-xs font-medium transition-colors"
+            className="border-none shadow-none rounded-full px-2 sm:px-2.5 py-1 text-xs font-medium transition-colors"
             style={{
               background: viewMode === 'linear' ? 'rgba(37,99,235,0.1)' : 'transparent',
               color: viewMode === 'linear' ? '#2563eb' : 'var(--text-muted)',
@@ -738,7 +739,7 @@ export default function Dashboard() {
           {/* Circular toggle */}
           <button
             onClick={() => setViewMode('circular')}
-            className="border-none shadow-none rounded-full px-2.5 py-1 text-xs font-medium transition-colors"
+            className="border-none shadow-none rounded-full px-2 sm:px-2.5 py-1 text-xs font-medium transition-colors"
             style={{
               background: viewMode === 'circular' ? 'rgba(37,99,235,0.1)' : 'transparent',
               color: viewMode === 'circular' ? '#2563eb' : 'var(--text-muted)',
@@ -752,11 +753,11 @@ export default function Dashboard() {
           {/* Live mode toggle — circular only */}
           {viewMode === 'circular' && (
             <>
-              <div style={{ width: 1, height: 16, background: 'var(--border)', margin: '0 4px', flexShrink: 0 }} />
+              <div style={{ width: 1, height: 16, background: 'var(--border)', margin: '0 3px', flexShrink: 0 }} />
               <button
                 onClick={toggleLiveMode}
                 aria-pressed={liveMode}
-                className="border-none shadow-none rounded-full px-2.5 py-1 text-xs font-medium transition-colors flex items-center gap-1.5"
+                className="border-none shadow-none rounded-full px-2 sm:px-2.5 py-1 text-xs font-medium transition-colors flex items-center gap-1.5"
                 style={{
                   background: liveMode ? 'rgba(239,68,68,0.1)' : 'transparent',
                   color: liveMode ? '#dc2626' : 'var(--text-muted)',
@@ -782,10 +783,10 @@ export default function Dashboard() {
           {/* Share/export button — when blocks exist; icon-only on mobile */}
           {timeBlocks.length > 0 && (
             <>
-              <div className="hidden sm:block" style={{ width: 1, height: 16, background: 'var(--border)', margin: '0 4px', flexShrink: 0 }} />
+              <div className="hidden sm:block" style={{ width: 1, height: 16, background: 'var(--border)', margin: '0 3px', flexShrink: 0 }} />
               <button
                 onClick={() => setShowShare(true)}
-                className="border-none shadow-none rounded-full transition-colors flex items-center justify-center gap-1 px-2.5"
+                className="border-none shadow-none rounded-full transition-colors flex items-center justify-center gap-1 px-1.5 sm:px-2.5"
                 style={{
                   height: 24,
                   background: 'transparent',
@@ -808,10 +809,10 @@ export default function Dashboard() {
           {/* Clear button — only when blocks exist; icon-only on mobile */}
           {timeBlocks.length > 0 && (
             <>
-              <div className="hidden sm:block" style={{ width: 1, height: 16, background: 'var(--border)', margin: '0 4px', flexShrink: 0 }} />
+              <div className="hidden sm:block" style={{ width: 1, height: 16, background: 'var(--border)', margin: '0 3px', flexShrink: 0 }} />
               <button
                 onClick={handleClearAllBlocks}
-                className="border-none shadow-none rounded-full transition-colors flex items-center justify-center gap-1 px-2.5"
+                className="border-none shadow-none rounded-full transition-colors flex items-center justify-center gap-1 px-1.5 sm:px-2.5"
                 style={{
                   height: 24,
                   background: 'transparent',
@@ -832,13 +833,13 @@ export default function Dashboard() {
           )}
 
           {/* Divider */}
-          <div style={{ width: 1, height: 16, background: 'var(--border)', margin: '0 4px', flexShrink: 0 }} />
+          <div style={{ width: 1, height: 16, background: 'var(--border)', margin: '0 3px', flexShrink: 0 }} />
 
           {/* Save */}
           <button
             onClick={handleSaveSchedule}
             disabled={savingRef.current}
-            className="border-none shadow-none rounded-full px-3 text-xs font-semibold transition-colors text-white disabled:opacity-50 flex items-center justify-center"
+            className="border-none shadow-none rounded-full px-2.5 sm:px-3 text-xs font-semibold transition-colors text-white disabled:opacity-50 flex items-center justify-center"
             style={{
               height: 24,
               cursor: 'pointer',
